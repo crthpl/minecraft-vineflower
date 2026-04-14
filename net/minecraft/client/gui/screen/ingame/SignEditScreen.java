@@ -1,0 +1,213 @@
+package net.minecraft.client.gui.screen.ingame;
+
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.Arrays;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.SignBlock;
+import net.minecraft.block.entity.SignBlockEntity;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.ScreenTexts;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BufferRenderer;
+import net.minecraft.client.render.DiffuseLighting;
+import net.minecraft.client.render.OverlayTexture;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.VertexFormats;
+import net.minecraft.client.render.block.entity.SignBlockEntityRenderer;
+import net.minecraft.client.util.SelectionManager;
+import net.minecraft.client.util.SpriteIdentifier;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.network.packet.c2s.play.UpdateSignC2SPacket;
+import net.minecraft.text.LiteralText;
+import net.minecraft.text.TranslatableText;
+import net.minecraft.util.Util;
+import net.minecraft.util.math.Matrix4f;
+
+@Environment(EnvType.CLIENT)
+public class SignEditScreen extends Screen {
+	private final SignBlockEntityRenderer.SignModel field_21525 = new SignBlockEntityRenderer.SignModel();
+	private final SignBlockEntity sign;
+	private int ticksSinceOpened;
+	private int currentRow;
+	private SelectionManager selectionManager;
+	private final String[] field_24285 = Util.make(new String[4], strings -> Arrays.fill(strings, ""));
+
+	public SignEditScreen(SignBlockEntity signBlockEntity) {
+		super(new TranslatableText("sign.edit"));
+		this.sign = signBlockEntity;
+	}
+
+	@Override
+	protected void init() {
+		this.client.keyboard.enableRepeatEvents(true);
+		this.addButton(new ButtonWidget(this.width / 2 - 100, this.height / 4 + 120, 200, 20, ScreenTexts.DONE, buttonWidget -> this.finishEditing()));
+		this.sign.setEditable(false);
+		this.selectionManager = new SelectionManager(
+			() -> this.field_24285[this.currentRow],
+			string -> {
+				this.field_24285[this.currentRow] = string;
+				this.sign.setTextOnRow(this.currentRow, new LiteralText(string));
+			},
+			SelectionManager.makeClipboardGetter(this.client),
+			SelectionManager.makeClipboardSetter(this.client),
+			string -> this.client.textRenderer.getWidth(string) <= 90
+		);
+	}
+
+	@Override
+	public void removed() {
+		this.client.keyboard.enableRepeatEvents(false);
+		ClientPlayNetworkHandler clientPlayNetworkHandler = this.client.getNetworkHandler();
+		if (clientPlayNetworkHandler != null) {
+			clientPlayNetworkHandler.sendPacket(
+				new UpdateSignC2SPacket(this.sign.getPos(), this.field_24285[0], this.field_24285[1], this.field_24285[2], this.field_24285[3])
+			);
+		}
+
+		this.sign.setEditable(true);
+	}
+
+	@Override
+	public void tick() {
+		this.ticksSinceOpened++;
+		if (!this.sign.getType().supports(this.sign.getCachedState().getBlock())) {
+			this.finishEditing();
+		}
+	}
+
+	private void finishEditing() {
+		this.sign.markDirty();
+		this.client.openScreen(null);
+	}
+
+	@Override
+	public boolean charTyped(char chr, int keyCode) {
+		this.selectionManager.insert(chr);
+		return true;
+	}
+
+	@Override
+	public void onClose() {
+		this.finishEditing();
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (keyCode == 265) {
+			this.currentRow = this.currentRow - 1 & 3;
+			this.selectionManager.moveCaretToEnd();
+			return true;
+		} else if (keyCode == 264 || keyCode == 257 || keyCode == 335) {
+			this.currentRow = this.currentRow + 1 & 3;
+			this.selectionManager.moveCaretToEnd();
+			return true;
+		} else {
+			return this.selectionManager.handleSpecialKey(keyCode) ? true : super.keyPressed(keyCode, scanCode, modifiers);
+		}
+	}
+
+	@Override
+	public void render(MatrixStack matrices, int mouseX, int mouseY, float delta) {
+		DiffuseLighting.disableGuiDepthLighting();
+		this.renderBackground(matrices);
+		this.drawCenteredText(matrices, this.textRenderer, this.title, this.width / 2, 40, 16777215);
+		matrices.push();
+		matrices.translate((double)(this.width / 2), 0.0, 50.0);
+		float f = 93.75F;
+		matrices.scale(93.75F, -93.75F, 93.75F);
+		matrices.translate(0.0, -1.3125, 0.0);
+		BlockState blockState = this.sign.getCachedState();
+		boolean bl = blockState.getBlock() instanceof SignBlock;
+		if (!bl) {
+			matrices.translate(0.0, -0.3125, 0.0);
+		}
+
+		boolean bl2 = this.ticksSinceOpened / 6 % 2 == 0;
+		float g = 0.6666667F;
+		matrices.push();
+		matrices.scale(0.6666667F, -0.6666667F, -0.6666667F);
+		VertexConsumerProvider.Immediate immediate = this.client.getBufferBuilders().getEntityVertexConsumers();
+		SpriteIdentifier spriteIdentifier = SignBlockEntityRenderer.getModelTexture(blockState.getBlock());
+		VertexConsumer vertexConsumer = spriteIdentifier.getVertexConsumer(immediate, this.field_21525::getLayer);
+		this.field_21525.field.render(matrices, vertexConsumer, 15728880, OverlayTexture.DEFAULT_UV);
+		if (bl) {
+			this.field_21525.foot.render(matrices, vertexConsumer, 15728880, OverlayTexture.DEFAULT_UV);
+		}
+
+		matrices.pop();
+		float h = 0.010416667F;
+		matrices.translate(0.0, 0.33333334F, 0.046666667F);
+		matrices.scale(0.010416667F, -0.010416667F, 0.010416667F);
+		int i = this.sign.getTextColor().getSignColor();
+		int j = this.selectionManager.getSelectionStart();
+		int k = this.selectionManager.getSelectionEnd();
+		int l = this.currentRow * 10 - this.field_24285.length * 5;
+		Matrix4f matrix4f = matrices.peek().getModel();
+
+		for (int m = 0; m < this.field_24285.length; m++) {
+			String string = this.field_24285[m];
+			if (string != null) {
+				if (this.textRenderer.isRightToLeft()) {
+					string = this.textRenderer.mirror(string);
+				}
+
+				float n = (float)(-this.client.textRenderer.getWidth(string) / 2);
+				this.client.textRenderer.draw(string, n, (float)(m * 10 - this.field_24285.length * 5), i, false, matrix4f, immediate, false, 0, 15728880, false);
+				if (m == this.currentRow && j >= 0 && bl2) {
+					int o = this.client.textRenderer.getWidth(string.substring(0, Math.max(Math.min(j, string.length()), 0)));
+					int p = o - this.client.textRenderer.getWidth(string) / 2;
+					if (j >= string.length()) {
+						this.client.textRenderer.draw("_", (float)p, (float)l, i, false, matrix4f, immediate, false, 0, 15728880, false);
+					}
+				}
+			}
+		}
+
+		immediate.draw();
+
+		for (int mx = 0; mx < this.field_24285.length; mx++) {
+			String string = this.field_24285[mx];
+			if (string != null && mx == this.currentRow && j >= 0) {
+				int q = this.client.textRenderer.getWidth(string.substring(0, Math.max(Math.min(j, string.length()), 0)));
+				int o = q - this.client.textRenderer.getWidth(string) / 2;
+				if (bl2 && j < string.length()) {
+					fill(matrices, o, l - 1, o + 1, l + 9, 0xFF000000 | i);
+				}
+
+				if (k != j) {
+					int p = Math.min(j, k);
+					int r = Math.max(j, k);
+					int s = this.client.textRenderer.getWidth(string.substring(0, p)) - this.client.textRenderer.getWidth(string) / 2;
+					int t = this.client.textRenderer.getWidth(string.substring(0, r)) - this.client.textRenderer.getWidth(string) / 2;
+					int u = Math.min(s, t);
+					int v = Math.max(s, t);
+					Tessellator tessellator = Tessellator.getInstance();
+					BufferBuilder bufferBuilder = tessellator.getBuffer();
+					RenderSystem.disableTexture();
+					RenderSystem.enableColorLogicOp();
+					RenderSystem.logicOp(GlStateManager.LogicOp.OR_REVERSE);
+					bufferBuilder.begin(7, VertexFormats.POSITION_COLOR);
+					bufferBuilder.vertex(matrix4f, (float)u, (float)(l + 9), 0.0F).color(0, 0, 255, 255).next();
+					bufferBuilder.vertex(matrix4f, (float)v, (float)(l + 9), 0.0F).color(0, 0, 255, 255).next();
+					bufferBuilder.vertex(matrix4f, (float)v, (float)l, 0.0F).color(0, 0, 255, 255).next();
+					bufferBuilder.vertex(matrix4f, (float)u, (float)l, 0.0F).color(0, 0, 255, 255).next();
+					bufferBuilder.end();
+					BufferRenderer.draw(bufferBuilder);
+					RenderSystem.disableColorLogicOp();
+					RenderSystem.enableTexture();
+				}
+			}
+		}
+
+		matrices.pop();
+		DiffuseLighting.enableGuiDepthLighting();
+		super.render(matrices, mouseX, mouseY, delta);
+	}
+}

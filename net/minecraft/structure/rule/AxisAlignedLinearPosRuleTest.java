@@ -1,0 +1,57 @@
+package net.minecraft.structure.rule;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.Random;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.MathHelper;
+
+public class AxisAlignedLinearPosRuleTest extends PosRuleTest {
+	public static final Codec<AxisAlignedLinearPosRuleTest> CODEC = RecordCodecBuilder.create(
+		instance -> instance.group(
+					Codec.FLOAT.fieldOf("min_chance").withDefault(0.0F).forGetter(axisAlignedLinearPosRuleTest -> axisAlignedLinearPosRuleTest.minChance),
+					Codec.FLOAT.fieldOf("max_chance").withDefault(0.0F).forGetter(axisAlignedLinearPosRuleTest -> axisAlignedLinearPosRuleTest.maxChance),
+					Codec.INT.fieldOf("min_dist").withDefault(0).forGetter(axisAlignedLinearPosRuleTest -> axisAlignedLinearPosRuleTest.minDistance),
+					Codec.INT.fieldOf("max_dist").withDefault(0).forGetter(axisAlignedLinearPosRuleTest -> axisAlignedLinearPosRuleTest.maxDistance),
+					Direction.Axis.field_25065.fieldOf("axis").withDefault(Direction.Axis.Y).forGetter(axisAlignedLinearPosRuleTest -> axisAlignedLinearPosRuleTest.axis)
+				)
+				.apply(instance, AxisAlignedLinearPosRuleTest::new)
+	);
+	private final float minChance;
+	private final float maxChance;
+	private final int minDistance;
+	private final int maxDistance;
+	private final Direction.Axis axis;
+
+	public AxisAlignedLinearPosRuleTest(float f, float g, int i, int j, Direction.Axis axis) {
+		if (i >= j) {
+			throw new IllegalArgumentException("Invalid range: [" + i + "," + j + "]");
+		} else {
+			this.minChance = f;
+			this.maxChance = g;
+			this.minDistance = i;
+			this.maxDistance = j;
+			this.axis = axis;
+		}
+	}
+
+	@Override
+	public boolean test(BlockPos blockPos, BlockPos blockPos2, BlockPos blockPos3, Random random) {
+		Direction direction = Direction.get(Direction.AxisDirection.POSITIVE, this.axis);
+		float f = (float)Math.abs((blockPos2.getX() - blockPos3.getX()) * direction.getOffsetX());
+		float g = (float)Math.abs((blockPos2.getY() - blockPos3.getY()) * direction.getOffsetY());
+		float h = (float)Math.abs((blockPos2.getZ() - blockPos3.getZ()) * direction.getOffsetZ());
+		int i = (int)(f + g + h);
+		float j = random.nextFloat();
+		return (double)j
+			<= MathHelper.clampedLerp(
+				(double)this.minChance, (double)this.maxChance, MathHelper.getLerpProgress((double)i, (double)this.minDistance, (double)this.maxDistance)
+			);
+	}
+
+	@Override
+	protected PosRuleTestType<?> getType() {
+		return PosRuleTestType.AXIS_ALIGNED_LINEAR_POS;
+	}
+}
